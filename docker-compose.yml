@@ -1,0 +1,66 @@
+# Observability stack for workout-service.
+# workout-service runs on your Mac (host) on port 8082 — NOT in this compose.
+# These containers reach it via host.docker.internal and by tailing its log file.
+services:
+  # --- Loki: stores logs -----------------------------------------------------
+  loki:
+    image: grafana/loki:2.9.8
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+    restart: unless-stopped
+
+  # --- Promtail: tails workout-service's log file and ships it to Loki -------
+  promtail:
+    image: grafana/promtail:2.9.8
+    container_name: promtail
+    command: -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - ./promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      # Mount the REAL log folder produced by workout-service (host -> container)
+      - ../workout-service/logs:/var/log/workout-service:ro
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # --- Prometheus: scrapes metrics from the host-run service + node-exporter --
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets Prometheus reach your Mac
+    restart: unless-stopped
+
+  # --- Node Exporter: host CPU/memory/disk metrics ---------------------------
+  node-exporter:
+    image: prom/node-exporter:v1.8.1
+    container_name: node-exporter
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+
+  # --- Grafana: dashboards over Loki + Prometheus ----------------------------
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - loki
+      - prometheus
+    restart: unless-stopped

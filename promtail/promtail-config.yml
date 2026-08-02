@@ -1,0 +1,29 @@
+# Promtail tails workout-service's log file and ships each line to Loki.
+# This is the piece that replaces "SSH in via PuTTY and tail the log".
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml    # remembers how far it has read
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: workout-service
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: workout-service      # low-cardinality label -> fast queries
+          service: workout-service
+          __path__: /var/log/workout-service/*.log
+
+    pipeline_stages:
+      # Pull the log level (INFO/WARN/ERROR) out of the line into a label,
+      # so you can filter by severity in Grafana.
+      - regex:
+          expression: 'level=(?P<level>\w+)'
+      - labels:
+          level:
